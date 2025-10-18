@@ -1,0 +1,314 @@
+{% extends "base.html" %}
+
+{% block title %}{{ proposal.title }} - Voz Comunal{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <!-- Breadcrumb -->
+    <nav aria-label="breadcrumb" class="mb-4">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Inicio</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('proposals') }}">Propuestas</a></li>
+            <li class="breadcrumb-item active">{{ proposal.title }}</li>
+        </ol>
+    </nav>
+    
+    <div class="row">
+        <!-- Main Content -->
+        <div class="col-lg-8">
+            <!-- Proposal Header -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start mb-3">
+                        <span class="badge bg-primary bg-opacity-10 text-primary fs-6">
+                            {{ proposal.category.name }}
+                        </span>
+                        <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' }} fs-6">
+                            {{ proposal.status.title() }}
+                        </span>
+                    </div>
+                    
+                    <h1 class="h2 fw-bold mb-3">{{ proposal.title }}</h1>
+                    
+                    <div class="d-flex gap-4 text-muted small mb-4">
+                        <span>
+                            <i class="bi bi-person me-1"></i>{{ proposal.author.full_name }}
+                        </span>
+                        <span>
+                            <i class="bi bi-calendar me-1"></i>{{ proposal.created_at.strftime('%d/%m/%Y a las %H:%M') }}
+                        </span>
+                        {% if proposal.updated_at != proposal.created_at %}
+                        <span>
+                            <i class="bi bi-pencil me-1"></i>Actualizado {{ proposal.updated_at.strftime('%d/%m/%Y') }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    
+                    <div class="proposal-content">
+                        {{ proposal.description|replace('\n', '<br>')|safe }}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Voting Section -->
+            {% if proposal.status == 'active' and current_user.is_authenticated %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white border-0">
+                    <h5 class="fw-bold mb-0">
+                        <i class="bi bi-check-circle me-2"></i>Tu Voto
+                    </h5>
+                </div>
+                <div class="card-body">
+                    {% if user_vote %}
+                        <div class="alert alert-info">
+                            <i class="bi bi-info-circle me-2"></i>
+                            Ya has votado: <strong>{{ user_vote.vote_type.title() }}</strong>
+                            <small class="d-block text-muted mt-1">
+                                Votaste el {{ user_vote.created_at.strftime('%d/%m/%Y a las %H:%M') }}
+                            </small>
+                        </div>
+                    {% endif %}
+                    
+                    <div class="d-flex gap-3">
+                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='yes') }}" 
+                           class="btn btn-success flex-fill {% if user_vote and user_vote.vote_type == 'yes' %}active{% endif %}">
+                            <i class="bi bi-check-circle me-2"></i>A Favor
+                        </a>
+                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='no') }}" 
+                           class="btn btn-danger flex-fill {% if user_vote and user_vote.vote_type == 'no' %}active{% endif %}">
+                            <i class="bi bi-x-circle me-2"></i>En Contra
+                        </a>
+                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='abstain') }}" 
+                           class="btn btn-secondary flex-fill {% if user_vote and user_vote.vote_type == 'abstain' %}active{% endif %}">
+                            <i class="bi bi-dash-circle me-2"></i>Abstención
+                        </a>
+                    </div>
+                </div>
+            </div>
+            {% elif proposal.status != 'active' %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-body text-center">
+                    <i class="bi bi-lock text-muted" style="font-size: 3rem;"></i>
+                    <h5 class="text-muted mt-3">Votación Cerrada</h5>
+                    <p class="text-muted">Esta propuesta ya no está disponible para votar</p>
+                </div>
+            </div>
+            {% else %}
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-body text-center">
+                    <i class="bi bi-person-plus text-muted" style="font-size: 3rem;"></i>
+                    <h5 class="text-muted mt-3">Inicia Sesión para Votar</h5>
+                    <p class="text-muted">Necesitas una cuenta para participar en las votaciones</p>
+                    <a href="{{ url_for('login') }}" class="btn btn-primary">
+                        <i class="bi bi-box-arrow-in-right me-2"></i>Iniciar Sesión
+                    </a>
+                </div>
+            </div>
+            {% endif %}
+            
+            <!-- Comments Section -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0">
+                    <h5 class="fw-bold mb-0">
+                        <i class="bi bi-chat-dots me-2"></i>Comentarios ({{ comments|length }})
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <!-- Add Comment Form -->
+                    {% if current_user.is_authenticated %}
+                    <form method="POST" action="{{ url_for('add_comment', proposal_id=proposal.id) }}" class="mb-4">
+                        {{ comment_form.hidden_tag() }}
+                        <div class="mb-3">
+                            {{ comment_form.content(class="form-control", rows="3", placeholder="Comparte tu opinión sobre esta propuesta...") }}
+                        </div>
+                        <div class="d-flex justify-content-end">
+                            {{ comment_form.submit(class="btn btn-primary") }}
+                        </div>
+                    </form>
+                    <hr>
+                    {% else %}
+                    <div class="alert alert-info text-center">
+                        <i class="bi bi-info-circle me-2"></i>
+                        <a href="{{ url_for('login') }}" class="text-decoration-none">Inicia sesión</a> para comentar
+                    </div>
+                    <hr>
+                    {% endif %}
+                    
+                    <!-- Comments List -->
+                    {% if comments %}
+                        {% for comment in comments %}
+                        <div class="comment-item mb-4">
+                            <div class="d-flex">
+                                <div class="flex-shrink-0">
+                                    <div class="bg-primary bg-opacity-10 rounded-circle d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
+                                        <i class="bi bi-person text-primary"></i>
+                                    </div>
+                                </div>
+                                <div class="flex-grow-1 ms-3">
+                                    <div class="d-flex justify-content-between align-items-start mb-1">
+                                        <h6 class="mb-0">{{ comment.author.full_name }}</h6>
+                                        <small class="text-muted">{{ comment.created_at.strftime('%d/%m/%Y %H:%M') }}</small>
+                                    </div>
+                                    <p class="mb-0">{{ comment.content|replace('\n', '<br>')|safe }}</p>
+                                </div>
+                            </div>
+                        </div>
+                        {% if not loop.last %}<hr>{% endif %}
+                        {% endfor %}
+                    {% else %}
+                        <div class="text-center py-4">
+                            <i class="bi bi-chat text-muted" style="font-size: 3rem;"></i>
+                            <h6 class="text-muted mt-3">No hay comentarios aún</h6>
+                            <p class="text-muted small">Sé el primero en comentar esta propuesta</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        
+        <!-- Sidebar -->
+        <div class="col-lg-4">
+            <!-- Voting Results -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white border-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-bar-chart me-2"></i>Resultados de Votación
+                    </h6>
+                </div>
+                <div class="card-body">
+                    {% if total_votes > 0 %}
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="small">Total de votos</span>
+                                <span class="small fw-bold">{{ total_votes }}</span>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small">
+                                    <i class="bi bi-check-circle text-success me-1"></i>A Favor
+                                </span>
+                                <span class="small fw-bold">{{ yes_votes }} ({{ "%.1f"|format((yes_votes/total_votes*100) if total_votes > 0 else 0) }}%)</span>
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar bg-success" style="width: {{ (yes_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small">
+                                    <i class="bi bi-x-circle text-danger me-1"></i>En Contra
+                                </span>
+                                <span class="small fw-bold">{{ no_votes }} ({{ "%.1f"|format((no_votes/total_votes*100) if total_votes > 0 else 0) }}%)</span>
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar bg-danger" style="width: {{ (no_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small">
+                                    <i class="bi bi-dash-circle text-secondary me-1"></i>Abstenciones
+                                </span>
+                                <span class="small fw-bold">{{ abstain_votes }} ({{ "%.1f"|format((abstain_votes/total_votes*100) if total_votes > 0 else 0) }}%)</span>
+                            </div>
+                            <div class="progress" style="height: 6px;">
+                                <div class="progress-bar bg-secondary" style="width: {{ (abstain_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="text-center py-3">
+                            <i class="bi bi-bar-chart text-muted" style="font-size: 2rem;"></i>
+                            <p class="text-muted small mt-2 mb-0">Sin votos aún</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            
+            <!-- Proposal Info -->
+            <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-white border-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-info-circle me-2"></i>Información
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <small class="text-muted d-block">Categoría</small>
+                            <span class="fw-bold">{{ proposal.category.name }}</span>
+                        </div>
+                        <div class="col-12">
+                            <small class="text-muted d-block">Estado</small>
+                            <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' }}">
+                                {{ proposal.status.title() }}
+                            </span>
+                        </div>
+                        <div class="col-12">
+                            <small class="text-muted d-block">Autor</small>
+                            <span class="fw-bold">{{ proposal.author.full_name }}</span>
+                        </div>
+                        <div class="col-12">
+                            <small class="text-muted d-block">Fecha de creación</small>
+                            <span class="fw-bold">{{ proposal.created_at.strftime('%d/%m/%Y') }}</span>
+                        </div>
+                        {% if proposal.vote_deadline %}
+                        <div class="col-12">
+                            <small class="text-muted d-block">Fecha límite de votación</small>
+                            <span class="fw-bold">{{ proposal.vote_deadline.strftime('%d/%m/%Y') }}</span>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Actions -->
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0">
+                    <h6 class="fw-bold mb-0">
+                        <i class="bi bi-lightning me-2"></i>Acciones
+                    </h6>
+                </div>
+                <div class="card-body">
+                    <div class="d-grid gap-2">
+                        <a href="{{ url_for('proposals') }}" class="btn btn-outline-primary btn-sm">
+                            <i class="bi bi-arrow-left me-2"></i>Volver a Propuestas
+                        </a>
+                        {% if current_user.is_authenticated and current_user.id == proposal.author_id %}
+                        <button class="btn btn-outline-secondary btn-sm" disabled>
+                            <i class="bi bi-pencil me-2"></i>Editar Propuesta
+                        </button>
+                        {% endif %}
+                        <button class="btn btn-outline-info btn-sm" onclick="shareProposal()">
+                            <i class="bi bi-share me-2"></i>Compartir
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function shareProposal() {
+    if (navigator.share) {
+        navigator.share({
+            title: '{{ proposal.title }}',
+            text: 'Mira esta propuesta en Voz Comunal',
+            url: window.location.href
+        });
+    } else {
+        // Fallback: copy to clipboard
+        navigator.clipboard.writeText(window.location.href).then(function() {
+            alert('Enlace copiado al portapapeles');
+        });
+    }
+}
+</script>
+{% endblock %}
+
+
+

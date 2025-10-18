@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+
+{% block title %}Gestionar Propuestas - Panel de Administración{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h2 fw-bold">
+                        <i class="bi bi-list-ul me-2"></i>Gestionar Propuestas
+                    </h1>
+                    <p class="text-muted">Administrar y moderar las propuestas de la comunidad</p>
+                </div>
+                <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-2"></i>Volver al Panel
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Filters -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <form method="GET" class="row g-3">
+                        <div class="col-md-4">
+                            <label for="status" class="form-label">Estado</label>
+                            <select name="status" id="status" class="form-select">
+                                <option value="">Todos los estados</option>
+                                <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Activas</option>
+                                <option value="closed" {% if status_filter == 'closed' %}selected{% endif %}>Cerradas</option>
+                                <option value="approved" {% if status_filter == 'approved' %}selected{% endif %}>Aprobadas</option>
+                                <option value="rejected" {% if status_filter == 'rejected' %}selected{% endif %}>Rechazadas</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary me-2">
+                                <i class="bi bi-funnel me-1"></i>Filtrar
+                            </button>
+                            <a href="{{ url_for('admin_proposals') }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Limpiar
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Proposals Table -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    {% if proposals.items %}
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Título</th>
+                                        <th>Autor</th>
+                                        <th>Categoría</th>
+                                        <th>Estado</th>
+                                        <th>Votos</th>
+                                        <th>Comentarios</th>
+                                        <th>Fecha</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for proposal in proposals.items %}
+                                    <tr>
+                                        <td>{{ proposal.id }}</td>
+                                        <td>
+                                            <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                                                {{ proposal.title[:50] }}{% if proposal.title|length > 50 %}...{% endif %}
+                                            </a>
+                                        </td>
+                                        <td>{{ proposal.author.full_name }}</td>
+                                        <td>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary">
+                                                {{ proposal.category.name }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' if proposal.status == 'closed' else 'primary' if proposal.status == 'approved' else 'danger' }}">
+                                                {{ proposal.status.title() }}
+                                            </span>
+                                        </td>
+                                        <td>{{ proposal.votes|length }}</td>
+                                        <td>{{ proposal.comments|length }}</td>
+                                        <td>{{ proposal.created_at.strftime('%d/%m/%Y') }}</td>
+                                        <td>
+                                            <div class="dropdown">
+                                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                                    Acciones
+                                                </button>
+                                                <ul class="dropdown-menu">
+                                                    <li>
+                                                        <a class="dropdown-item" href="{{ url_for('proposal_detail', id=proposal.id) }}">
+                                                            <i class="bi bi-eye me-2"></i>Ver Detalles
+                                                        </a>
+                                                    </li>
+                                                    <li><hr class="dropdown-divider"></li>
+                                                    <li>
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                            <input type="hidden" name="status" value="active">
+                                                            <button type="submit" class="dropdown-item" {% if proposal.status == 'active' %}disabled{% endif %}>
+                                                                <i class="bi bi-play-circle me-2"></i>Activar
+                                                            </button>
+                                                        </form>
+                                                    </li>
+                                                    <li>
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                            <input type="hidden" name="status" value="closed">
+                                                            <button type="submit" class="dropdown-item" {% if proposal.status == 'closed' %}disabled{% endif %}>
+                                                                <i class="bi bi-pause-circle me-2"></i>Cerrar
+                                                            </button>
+                                                        </form>
+                                                    </li>
+                                                    <li>
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                            <input type="hidden" name="status" value="approved">
+                                                            <button type="submit" class="dropdown-item" {% if proposal.status == 'approved' %}disabled{% endif %}>
+                                                                <i class="bi bi-check-circle me-2"></i>Aprobar
+                                                            </button>
+                                                        </form>
+                                                    </li>
+                                                    <li>
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                            <input type="hidden" name="status" value="rejected">
+                                                            <button type="submit" class="dropdown-item" {% if proposal.status == 'rejected' %}disabled{% endif %}>
+                                                                <i class="bi bi-x-circle me-2"></i>Rechazar
+                                                            </button>
+                                                        </form>
+                                                    </li>
+                                                </ul>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <!-- Pagination -->
+                        {% if proposals.pages > 1 %}
+                        <nav aria-label="Navegación de propuestas">
+                            <ul class="pagination justify-content-center">
+                                {% if proposals.has_prev %}
+                                    <li class="page-item">
+                                        <a class="page-link" href="{{ url_for('admin_proposals', page=proposals.prev_num, status=status_filter) }}">
+                                            <i class="bi bi-chevron-left"></i>
+                                        </a>
+                                    </li>
+                                {% endif %}
+                                
+                                {% for page_num in proposals.iter_pages() %}
+                                    {% if page_num %}
+                                        {% if page_num != proposals.page %}
+                                            <li class="page-item">
+                                                <a class="page-link" href="{{ url_for('admin_proposals', page=page_num, status=status_filter) }}">
+                                                    {{ page_num }}
+                                                </a>
+                                            </li>
+                                        {% else %}
+                                            <li class="page-item active">
+                                                <span class="page-link">{{ page_num }}</span>
+                                            </li>
+                                        {% endif %}
+                                    {% else %}
+                                        <li class="page-item disabled">
+                                            <span class="page-link">...</span>
+                                        </li>
+                                    {% endif %}
+                                {% endfor %}
+                                
+                                {% if proposals.has_next %}
+                                    <li class="page-item">
+                                        <a class="page-link" href="{{ url_for('admin_proposals', page=proposals.next_num, status=status_filter) }}">
+                                            <i class="bi bi-chevron-right"></i>
+                                        </a>
+                                    </li>
+                                {% endif %}
+                            </ul>
+                        </nav>
+                        {% endif %}
+                    {% else %}
+                        <div class="text-center py-5">
+                            <i class="bi bi-inbox text-muted" style="font-size: 4rem;"></i>
+                            <h5 class="text-muted mt-3">No se encontraron propuestas</h5>
+                            <p class="text-muted">Intenta ajustar los filtros</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Confirmación para cambios de estado
+document.querySelectorAll('form[action*="status"]').forEach(function(form) {
+    form.addEventListener('submit', function(e) {
+        const status = this.querySelector('input[name="status"]').value;
+        const statusText = {
+            'active': 'activar',
+            'closed': 'cerrar',
+            'approved': 'aprobar',
+            'rejected': 'rechazar'
+        }[status];
+        
+        if (!confirm(`¿Estás seguro de que quieres ${statusText} esta propuesta?`)) {
+            e.preventDefault();
+        }
+    });
+});
+</script>
+{% endblock %}
+
+
+

@@ -1,0 +1,213 @@
+{% extends "base.html" %}
+
+{% block title %}Propuestas - Voz Comunal{% endblock %}
+
+{% block content %}
+<div class="container py-4">
+    <!-- Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h2 fw-bold">Propuestas</h1>
+                    <p class="text-muted">Participa en las decisiones de tu comuna</p>
+                </div>
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('create_proposal') }}" class="btn btn-primary">
+                    <i class="bi bi-plus-circle me-2"></i>Crear Propuesta
+                </a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    
+    <!-- Filters -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    <form method="GET" class="row g-3">
+                        <div class="col-md-4">
+                            <label for="category" class="form-label">Categoría</label>
+                            <select name="category" id="category" class="form-select">
+                                <option value="">Todas las categorías</option>
+                                {% for category in categories %}
+                                <option value="{{ category.id }}" {% if request.args.get('category')|int == category.id %}selected{% endif %}>
+                                    {{ category.name }}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-4">
+                            <label for="status" class="form-label">Estado</label>
+                            <select name="status" id="status" class="form-select">
+                                <option value="active" {% if request.args.get('status') == 'active' %}selected{% endif %}>Activas</option>
+                                <option value="closed" {% if request.args.get('status') == 'closed' %}selected{% endif %}>Cerradas</option>
+                                <option value="approved" {% if request.args.get('status') == 'approved' %}selected{% endif %}>Aprobadas</option>
+                                <option value="rejected" {% if request.args.get('status') == 'rejected' %}selected{% endif %}>Rechazadas</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button type="submit" class="btn btn-primary me-2">
+                                <i class="bi bi-funnel me-1"></i>Filtrar
+                            </button>
+                            <a href="{{ url_for('proposals') }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Limpiar
+                            </a>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Proposals List -->
+    <div class="row">
+        {% if proposals.items %}
+            {% for proposal in proposals.items %}
+            <div class="col-12 mb-4">
+                <div class="card border-0 shadow-sm h-100">
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-8">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <span class="badge bg-primary bg-opacity-10 text-primary">
+                                        {{ proposal.category.name }}
+                                    </span>
+                                    <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' }}">
+                                        {{ proposal.status.title() }}
+                                    </span>
+                                </div>
+                                
+                                <h5 class="card-title">
+                                    <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                                        {{ proposal.title }}
+                                    </a>
+                                </h5>
+                                
+                                <p class="card-text text-muted">
+                                    {{ proposal.description[:200] }}{% if proposal.description|length > 200 %}...{% endif %}
+                                </p>
+                                
+                                <div class="d-flex gap-4 text-muted small">
+                                    <span>
+                                        <i class="bi bi-person me-1"></i>{{ proposal.author.full_name }}
+                                    </span>
+                                    <span>
+                                        <i class="bi bi-calendar me-1"></i>{{ proposal.created_at.strftime('%d/%m/%Y') }}
+                                    </span>
+                                    <span>
+                                        <i class="bi bi-people me-1"></i>{{ proposal.votes|length }} votos
+                                    </span>
+                                    <span>
+                                        <i class="bi bi-chat-dots me-1"></i>{{ proposal.comments|length }} comentarios
+                                    </span>
+                                </div>
+                            </div>
+                            
+                            <div class="col-md-4">
+                                <div class="text-center">
+                                    {% if proposal.votes %}
+                                        {% set total_votes = proposal.votes|length %}
+                                        {% set yes_votes = proposal.votes|selectattr('vote_type', 'equalto', 'yes')|list|length %}
+                                        {% set no_votes = proposal.votes|selectattr('vote_type', 'equalto', 'no')|list|length %}
+                                        {% set abstain_votes = proposal.votes|selectattr('vote_type', 'equalto', 'abstain')|list|length %}
+                                        
+                                        <div class="mb-3">
+                                            <h6 class="text-muted">Resultados de Votación</h6>
+                                            <div class="progress mb-2" style="height: 8px;">
+                                                <div class="progress-bar bg-success" style="width: {{ (yes_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                                                <div class="progress-bar bg-danger" style="width: {{ (no_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                                                <div class="progress-bar bg-secondary" style="width: {{ (abstain_votes/total_votes*100) if total_votes > 0 else 0 }}%"></div>
+                                            </div>
+                                            <div class="d-flex justify-content-between small text-muted">
+                                                <span><i class="bi bi-check-circle text-success me-1"></i>{{ yes_votes }}</span>
+                                                <span><i class="bi bi-x-circle text-danger me-1"></i>{{ no_votes }}</span>
+                                                <span><i class="bi bi-dash-circle text-secondary me-1"></i>{{ abstain_votes }}</span>
+                                            </div>
+                                        </div>
+                                    {% else %}
+                                        <div class="mb-3">
+                                            <h6 class="text-muted">Sin votos aún</h6>
+                                            <p class="small text-muted">Sé el primero en votar</p>
+                                        </div>
+                                    {% endif %}
+                                    
+                                    <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="btn btn-primary">
+                                        <i class="bi bi-eye me-1"></i>Ver Detalles
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+            
+            <!-- Pagination -->
+            {% if proposals.pages > 1 %}
+            <div class="col-12">
+                <nav aria-label="Navegación de propuestas">
+                    <ul class="pagination justify-content-center">
+                        {% if proposals.has_prev %}
+                            <li class="page-item">
+                                <a class="page-link" href="{{ url_for('proposals', page=proposals.prev_num, category=request.args.get('category'), status=request.args.get('status')) }}">
+                                    <i class="bi bi-chevron-left"></i>
+                                </a>
+                            </li>
+                        {% endif %}
+                        
+                        {% for page_num in proposals.iter_pages() %}
+                            {% if page_num %}
+                                {% if page_num != proposals.page %}
+                                    <li class="page-item">
+                                        <a class="page-link" href="{{ url_for('proposals', page=page_num, category=request.args.get('category'), status=request.args.get('status')) }}">
+                                            {{ page_num }}
+                                        </a>
+                                    </li>
+                                {% else %}
+                                    <li class="page-item active">
+                                        <span class="page-link">{{ page_num }}</span>
+                                    </li>
+                                {% endif %}
+                            {% else %}
+                                <li class="page-item disabled">
+                                    <span class="page-link">...</span>
+                                </li>
+                            {% endif %}
+                        {% endfor %}
+                        
+                        {% if proposals.has_next %}
+                            <li class="page-item">
+                                <a class="page-link" href="{{ url_for('proposals', page=proposals.next_num, category=request.args.get('category'), status=request.args.get('status')) }}">
+                                    <i class="bi bi-chevron-right"></i>
+                                </a>
+                            </li>
+                        {% endif %}
+                    </ul>
+                </nav>
+            </div>
+            {% endif %}
+        {% else %}
+            <div class="col-12">
+                <div class="card border-0 shadow-sm">
+                    <div class="card-body text-center py-5">
+                        <i class="bi bi-inbox text-muted" style="font-size: 4rem;"></i>
+                        <h5 class="text-muted mt-3">No se encontraron propuestas</h5>
+                        <p class="text-muted">Intenta ajustar los filtros o crear una nueva propuesta</p>
+                        {% if current_user.is_authenticated %}
+                            <a href="{{ url_for('create_proposal') }}" class="btn btn-primary">
+                                <i class="bi bi-plus-circle me-2"></i>Crear Propuesta
+                            </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+

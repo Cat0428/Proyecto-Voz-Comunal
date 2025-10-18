@@ -1,0 +1,253 @@
+{% extends "base.html" %}
+
+{% block title %}Gestionar Usuarios - Panel de Administración{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <!-- Header -->
+    <div class="row mb-4">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h1 class="h2 fw-bold">
+                        <i class="bi bi-people me-2"></i>Gestionar Usuarios
+                    </h1>
+                    <p class="text-muted">Administrar usuarios y permisos de la plataforma</p>
+                </div>
+                <a href="{{ url_for('admin_dashboard') }}" class="btn btn-outline-secondary">
+                    <i class="bi bi-arrow-left me-2"></i>Volver al Panel
+                </a>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Users Table -->
+    <div class="row">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-body">
+                    {% if users.items %}
+                        <div class="table-responsive">
+                            <table class="table table-hover">
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Nombre Completo</th>
+                                        <th>Usuario</th>
+                                        <th>Email</th>
+                                        <th>Dirección</th>
+                                        <th>Teléfono</th>
+                                        <th>Rol</th>
+                                        <th>Propuestas</th>
+                                        <th>Votos</th>
+                                        <th>Registro</th>
+                                        <th>Acciones</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {% for user in users.items %}
+                                    <tr>
+                                        <td>{{ user.id }}</td>
+                                        <td>
+                                            <div class="d-flex align-items-center">
+                                                <div class="bg-primary bg-opacity-10 rounded-circle d-flex align-items-center justify-content-center me-2" style="width: 32px; height: 32px;">
+                                                    <i class="bi bi-person text-primary"></i>
+                                                </div>
+                                                <div>
+                                                    <div class="fw-bold">{{ user.full_name }}</div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td>{{ user.username }}</td>
+                                        <td>{{ user.email }}</td>
+                                        <td>
+                                            <span class="text-muted small">
+                                                {{ user.address[:30] }}{% if user.address|length > 30 %}...{% endif %}
+                                            </span>
+                                        </td>
+                                        <td>{{ user.phone or 'N/A' }}</td>
+                                        <td>
+                                            {% if user.is_admin %}
+                                                <span class="badge bg-warning">
+                                                    <i class="bi bi-shield-check me-1"></i>Administrador
+                                                </span>
+                                            {% else %}
+                                                <span class="badge bg-secondary">
+                                                    <i class="bi bi-person me-1"></i>Usuario
+                                                </span>
+                                            {% endif %}
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary">
+                                                {{ user.proposals|length }}
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-success bg-opacity-10 text-success">
+                                                {{ user.votes|length }}
+                                            </span>
+                                        </td>
+                                        <td>{{ user.created_at.strftime('%d/%m/%Y') }}</td>
+                                        <td>
+                                            <div class="dropdown">
+                                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                                    Acciones
+                                                </button>
+                                                <ul class="dropdown-menu">
+                                                    <li>
+                                                        <a class="dropdown-item" href="{{ url_for('dashboard') }}?user={{ user.id }}">
+                                                            <i class="bi bi-eye me-2"></i>Ver Perfil
+                                                        </a>
+                                                    </li>
+                                                    <li><hr class="dropdown-divider"></li>
+                                                    <li>
+                                                        <form method="POST" action="{{ url_for('admin_toggle_user_admin', id=user.id) }}" class="d-inline">
+                                                            <button type="submit" class="dropdown-item" {% if user.id == current_user.id %}disabled{% endif %}>
+                                                                {% if user.is_admin %}
+                                                                    <i class="bi bi-person-x me-2"></i>Quitar Admin
+                                                                {% else %}
+                                                                    <i class="bi bi-shield-check me-2"></i>Hacer Admin
+                                                                {% endif %}
+                                                            </button>
+                                                        </form>
+                                                    </li>
+                                                    {% if user.id != current_user.id %}
+                                                    <li>
+                                                        <button class="dropdown-item text-danger" onclick="confirmUserDeletion({{ user.id }}, '{{ user.full_name }}')">
+                                                            <i class="bi bi-trash me-2"></i>Eliminar Usuario
+                                                        </button>
+                                                    </li>
+                                                    {% endif %}
+                                                </ul>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <!-- Pagination -->
+                        {% if users.pages > 1 %}
+                        <nav aria-label="Navegación de usuarios">
+                            <ul class="pagination justify-content-center">
+                                {% if users.has_prev %}
+                                    <li class="page-item">
+                                        <a class="page-link" href="{{ url_for('admin_users', page=users.prev_num) }}">
+                                            <i class="bi bi-chevron-left"></i>
+                                        </a>
+                                    </li>
+                                {% endif %}
+                                
+                                {% for page_num in users.iter_pages() %}
+                                    {% if page_num %}
+                                        {% if page_num != users.page %}
+                                            <li class="page-item">
+                                                <a class="page-link" href="{{ url_for('admin_users', page=page_num) }}">
+                                                    {{ page_num }}
+                                                </a>
+                                            </li>
+                                        {% else %}
+                                            <li class="page-item active">
+                                                <span class="page-link">{{ page_num }}</span>
+                                            </li>
+                                        {% endif %}
+                                    {% else %}
+                                        <li class="page-item disabled">
+                                            <span class="page-link">...</span>
+                                        </li>
+                                    {% endif %}
+                                {% endfor %}
+                                
+                                {% if users.has_next %}
+                                    <li class="page-item">
+                                        <a class="page-link" href="{{ url_for('admin_users', page=users.next_num) }}">
+                                            <i class="bi bi-chevron-right"></i>
+                                        </a>
+                                    </li>
+                                {% endif %}
+                            </ul>
+                        </nav>
+                        {% endif %}
+                    {% else %}
+                        <div class="text-center py-5">
+                            <i class="bi bi-people text-muted" style="font-size: 4rem;"></i>
+                            <h5 class="text-muted mt-3">No hay usuarios registrados</h5>
+                            <p class="text-muted">Los usuarios aparecerán aquí cuando se registren</p>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Statistics -->
+    <div class="row mt-4">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header bg-white border-0">
+                    <h5 class="fw-bold mb-0">
+                        <i class="bi bi-bar-chart me-2"></i>Estadísticas de Usuarios
+                    </h5>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-3">
+                            <div class="text-center p-3 bg-primary bg-opacity-10 rounded">
+                                <h4 class="fw-bold text-primary">{{ users.total }}</h4>
+                                <p class="text-muted mb-0">Total de Usuarios</p>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-center p-3 bg-warning bg-opacity-10 rounded">
+                                <h4 class="fw-bold text-warning">
+                                    {{ users.items|selectattr('is_admin')|list|length }}
+                                </h4>
+                                <p class="text-muted mb-0">Administradores</p>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-center p-3 bg-success bg-opacity-10 rounded">
+                                <h4 class="fw-bold text-success">
+                                    {{ users.items|rejectattr('is_admin')|list|length }}
+                                </h4>
+                                <p class="text-muted mb-0">Usuarios Regulares</p>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="text-center p-3 bg-info bg-opacity-10 rounded">
+                                <h4 class="fw-bold text-info">
+                                    {{ users.items|selectattr('proposals')|list|length }}
+                                </h4>
+                                <p class="text-muted mb-0">Con Propuestas</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+function confirmUserDeletion(userId, userName) {
+    if (confirm(`¿Estás seguro de que quieres eliminar al usuario "${userName}"?\n\nEsta acción no se puede deshacer y eliminará todas sus propuestas, votos y comentarios.`)) {
+        // Aquí se implementaría la eliminación del usuario
+        alert('Función de eliminación no implementada por seguridad.');
+    }
+}
+
+// Confirmación para cambios de rol
+document.querySelectorAll('form[action*="toggle_admin"]').forEach(function(form) {
+    form.addEventListener('submit', function(e) {
+        const button = this.querySelector('button[type="submit"]');
+        const action = button.textContent.trim();
+        
+        if (!confirm(`¿Estás seguro de que quieres ${action.toLowerCase()}?`)) {
+            e.preventDefault();
+        }
+    });
+});
+</script>
+{% endblock %}
+
