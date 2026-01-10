@@ -1,5 +1,19 @@
 from flask import Flask, render_template, request, redirect, url_for, flash, jsonify
-from flask_sqlalchemy import SQLAlchemy
+import markupsafe
+import flask as _flask_mod
+# Compat: algunas versiones de Flask-WTF importan `Markup` desde `flask`.
+# Flask 2.3 lo movió a `markupsafe`. Aquí hacemos un pequeño shim.
+setattr(_flask_mod, 'Markup', markupsafe.Markup)
+
+# Compat shim para `werkzeug.urls.url_encode` que algunas dependencias esperan
+import urllib.parse
+import werkzeug.urls as _werkzeug_urls
+def _compat_url_encode(params):
+    try:
+        return urllib.parse.urlencode(params)
+    except Exception:
+        return ''
+setattr(_werkzeug_urls, 'url_encode', _compat_url_encode)
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from flask_wtf import FlaskForm
 from wtforms import StringField, TextAreaField, SelectField, PasswordField, SubmitField
@@ -10,77 +24,63 @@ import secrets
 from datetime import datetime
 import os
 from dotenv import load_dotenv
-
-load_dotenv()
+from mongo import init_mongo # Asegúrate de tener un archivo mongo.py que maneje la conexión a MongoDB
+from bson.objectid import ObjectId
+from pymongo import DESCENDING
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///voz_comunal.db')
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+load_dotenv()
+# Inicializar conexión a MongoDB (devuelve wrapper con .db)
+mongo = init_mongo(app)
 
-db = SQLAlchemy(app)
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'dev-secret-key-change-in-production')
 login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
 login_manager.login_message = 'Por favor, inicia sesión para acceder a esta página.'
 
-# Modelos de base de datos
-class User(UserMixin, db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(80), unique=True, nullable=False)
-    email = db.Column(db.String(120), unique=True, nullable=False)
-    password_hash = db.Column(db.String(120), nullable=False)
-    full_name = db.Column(db.String(100), nullable=False)
-    address = db.Column(db.String(200), nullable=False)
-    phone = db.Column(db.String(20), nullable=True)
-    is_admin = db.Column(db.Boolean, default=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    
-    # Relaciones
-    proposals = db.relationship('Proposal', backref='author', lazy=True)
-    votes = db.relationship('Vote', backref='voter', lazy=True)
-    comments = db.relationship('Comment', backref='author', lazy=True)
+# Referencias a colecciones
+users_col = mongo.db.users
+categories_col = mongo.db.categories
+proposals_col = mongo.db.proposals
+votes_col = mongo.db.votes
+comments_col = mongo.db.comments
 
-class Category(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(50), unique=True, nullable=False)
-    description = db.Column(db.Text, nullable=True)
-    
-    # Relaciones
-    proposals = db.relationship('Proposal', backref='category', lazy=True)
 
-class Proposal(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    title = db.Column(db.String(200), nullable=False)
-    description = db.Column(db.Text, nullable=False)
-    category_id = db.Column(db.Integer, db.ForeignKey('category.id'), nullable=False)
-    author_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    status = db.Column(db.String(20), default='active')  # active, closed, approved, rejected
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    vote_deadline = db.Column(db.DateTime, nullable=True)
-    
-    # Relaciones
-    votes = db.relationship('Vote', backref='proposal', lazy=True, cascade='all, delete-orphan')
-    comments = db.relationship('Comment', backref='proposal', lazy=True, cascade='all, delete-orphan')
+class User(UserMixin):
+    def __init__(self, data):
+        self._data = data
+        self.id = str(data.get('_id'))
+        self.username = data.get('username')
+        self.email = data.get('email')
+        self.password_hash = data.get('password_hash')
+        self.full_name = data.get('full_name')
+        self.address = data.get('address')
+        self.phone = data.get('phone')
+        self.is_admin = data.get('is_admin', False)
+        self.created_at = data.get('created_at')
 
-class Vote(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    proposal_id = db.Column(db.Integer, db.ForeignKey('proposal.id'), nullable=False)
-    vote_type = db.Column(db.String(10), nullable=False)  # 'yes', 'no', 'abstain'
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    
-    # Evitar votos duplicados
-    __table_args__ = (db.UniqueConstraint('user_id', 'proposal_id', name='unique_user_proposal_vote'),)
+    def get_id(self):
+        return self.id
 
-class Comment(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    content = db.Column(db.Text, nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False)
-    proposal_id = db.Column(db.Integer, db.ForeignKey('proposal.id'), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    @staticmethod
+    def find_by_username(username):
+        doc = users_col.find_one({'username': username})
+        return User(doc) if doc else None
+
+    @staticmethod
+    def find_by_email(email):
+        doc = users_col.find_one({'email': email})
+        return User(doc) if doc else None
+
+    @staticmethod
+    def find_by_id(user_id):
+        try:
+            oid = ObjectId(user_id)
+        except:
+            return None
+        doc = users_col.find_one({'_id': oid})
+        return User(doc) if doc else None
 
 # Formularios
 class LoginForm(FlaskForm):
@@ -101,7 +101,7 @@ class RegisterForm(FlaskForm):
 class ProposalForm(FlaskForm):
     title = StringField('Título', validators=[DataRequired(), Length(min=5, max=200)])
     description = TextAreaField('Descripción', validators=[DataRequired(), Length(min=20)])
-    category_id = SelectField('Categoría', coerce=int, validators=[DataRequired()])
+    category_id = SelectField('Categoría', coerce=str, validators=[DataRequired()])
     submit = SubmitField('Crear Propuesta')
 
 class CommentForm(FlaskForm):
@@ -126,13 +126,14 @@ def verify_password_hash(password, password_hash):
 
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    return User.find_by_id(user_id)
 
 # Rutas principales
 @app.route('/')
 def index():
-    proposals = Proposal.query.filter_by(status='active').order_by(Proposal.created_at.desc()).limit(6).all()
-    categories = Category.query.all()
+    cursor = proposals_col.find({'status': 'active'}).sort('created_at', DESCENDING).limit(6)
+    proposals = list(cursor)
+    categories = list(categories_col.find())
     return render_template('index.html', proposals=proposals, categories=categories)
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -142,8 +143,9 @@ def login():
     
     form = LoginForm()
     if form.validate_on_submit():
-        user = User.query.filter_by(username=form.username.data).first()
-        if user and verify_password_hash(form.password.data, user.password_hash):
+        user_doc = users_col.find_one({'username': form.username.data})
+        if user_doc and verify_password_hash(form.password.data, user_doc.get('password_hash', '')):
+            user = User(user_doc)
             login_user(user)
             next_page = request.args.get('next')
             return redirect(next_page) if next_page else redirect(url_for('dashboard'))
@@ -159,26 +161,26 @@ def register():
     form = RegisterForm()
     if form.validate_on_submit():
         # Verificar si el usuario ya existe
-        if User.query.filter_by(username=form.username.data).first():
+        if users_col.find_one({'username': form.username.data}):
             flash('El nombre de usuario ya está en uso', 'error')
             return render_template('register.html', form=form)
         
-        if User.query.filter_by(email=form.email.data).first():
+        if users_col.find_one({'email': form.email.data}):
             flash('El email ya está registrado', 'error')
             return render_template('register.html', form=form)
         
         # Crear nuevo usuario
-        user = User(
-            username=form.username.data,
-            email=form.email.data,
-            full_name=form.full_name.data,
-            address=form.address.data,
-            phone=form.phone.data,
-            password_hash=create_password_hash(form.password.data)
-        )
-        
-        db.session.add(user)
-        db.session.commit()
+        user_doc = {
+            'username': form.username.data,
+            'email': form.email.data,
+            'full_name': form.full_name.data,
+            'address': form.address.data,
+            'phone': form.phone.data,
+            'password_hash': create_password_hash(form.password.data),
+            'is_admin': False,
+            'created_at': datetime.utcnow()
+        }
+        users_col.insert_one(user_doc)
         
         flash('Registro exitoso. Ahora puedes iniciar sesión.', 'success')
         return redirect(url_for('login'))
@@ -194,10 +196,11 @@ def logout():
 @app.route('/dashboard')
 @login_required
 def dashboard():
-    user_proposals = Proposal.query.filter_by(author_id=current_user.id).order_by(Proposal.created_at.desc()).all()
-    user_votes = Vote.query.filter_by(user_id=current_user.id).all()
-    recent_proposals = Proposal.query.filter_by(status='active').order_by(Proposal.created_at.desc()).limit(5).all()
-    
+    user_oid = ObjectId(current_user.id)
+    user_proposals = list(proposals_col.find({'author_id': user_oid}).sort('created_at', DESCENDING))
+    user_votes = list(votes_col.find({'user_id': user_oid}))
+    recent_proposals = list(proposals_col.find({'status': 'active'}).sort('created_at', DESCENDING).limit(5))
+
     return render_template('dashboard.html', 
                          user_proposals=user_proposals, 
                          user_votes=user_votes,
@@ -206,39 +209,54 @@ def dashboard():
 @app.route('/proposals')
 def proposals():
     page = request.args.get('page', 1, type=int)
-    category_id = request.args.get('category', type=int)
+    category_id = request.args.get('category')
     status = request.args.get('status', 'active')
-    
-    query = Proposal.query
+    query = {'status': status} if status else {}
     if category_id:
-        query = query.filter_by(category_id=category_id)
-    if status:
-        query = query.filter_by(status=status)
-    
-    proposals = query.order_by(Proposal.created_at.desc()).paginate(
-        page=page, per_page=10, error_out=False)
-    
-    categories = Category.query.all()
-    return render_template('proposals.html', proposals=proposals, categories=categories)
+        try:
+            query['category_id'] = ObjectId(category_id)
+        except:
+            pass
 
-@app.route('/proposal/<int:id>')
-def proposal_detail(id):
-    proposal = Proposal.query.get_or_404(id)
-    comments = Comment.query.filter_by(proposal_id=id).order_by(Comment.created_at.desc()).all()
-    
+    per_page = 10
+    skip = (page - 1) * per_page
+    cursor = proposals_col.find(query).sort('created_at', DESCENDING).skip(skip).limit(per_page)
+    proposals_list = list(cursor)
+
+    categories = list(categories_col.find())
+    return render_template('proposals.html', proposals=proposals_list, categories=categories)
+
+@app.route('/proposal/<proposal_id>')
+def proposal_detail(proposal_id):
+    try:
+        pid = ObjectId(proposal_id)
+    except:
+        return redirect(url_for('proposals'))
+
+    proposal = proposals_col.find_one({'_id': pid})
+    if not proposal:
+        return redirect(url_for('proposals'))
+
+    comments = list(comments_col.find({'proposal_id': pid}).sort('created_at', DESCENDING))
+
     # Obtener estadísticas de votos
-    total_votes = Vote.query.filter_by(proposal_id=id).count()
-    yes_votes = Vote.query.filter_by(proposal_id=id, vote_type='yes').count()
-    no_votes = Vote.query.filter_by(proposal_id=id, vote_type='no').count()
-    abstain_votes = Vote.query.filter_by(proposal_id=id, vote_type='abstain').count()
-    
+    total_votes = votes_col.count_documents({'proposal_id': pid})
+    yes_votes = votes_col.count_documents({'proposal_id': pid, 'vote_type': 'yes'})
+    no_votes = votes_col.count_documents({'proposal_id': pid, 'vote_type': 'no'})
+    abstain_votes = votes_col.count_documents({'proposal_id': pid, 'vote_type': 'abstain'})
+
     # Verificar si el usuario actual ya votó
     user_vote = None
     if current_user.is_authenticated:
-        user_vote = Vote.query.filter_by(user_id=current_user.id, proposal_id=id).first()
-    
+        try:
+            user_oid = ObjectId(current_user.id)
+            v = votes_col.find_one({'user_id': user_oid, 'proposal_id': pid})
+            user_vote = v
+        except:
+            user_vote = None
+
     comment_form = CommentForm()
-    
+
     return render_template('proposal_detail.html', 
                          proposal=proposal, 
                          comments=comments,
@@ -253,77 +271,83 @@ def proposal_detail(id):
 @login_required
 def create_proposal():
     form = ProposalForm()
-    form.category_id.choices = [(c.id, c.name) for c in Category.query.all()]
+    form.category_id.choices = [(str(c.get('_id')), c.get('name')) for c in categories_col.find()]
     
     if form.validate_on_submit():
-        proposal = Proposal(
-            title=form.title.data,
-            description=form.description.data,
-            category_id=form.category_id.data,
-            author_id=current_user.id
-        )
-        
-        db.session.add(proposal)
-        db.session.commit()
-        
+        try:
+            category_oid = ObjectId(form.category_id.data)
+        except:
+            category_oid = None
+
+        proposal_doc = {
+            'title': form.title.data,
+            'description': form.description.data,
+            'category_id': category_oid,
+            'author_id': ObjectId(current_user.id),
+            'status': 'active',
+            'created_at': datetime.utcnow(),
+            'updated_at': datetime.utcnow()
+        }
+        res = proposals_col.insert_one(proposal_doc)
         flash('Propuesta creada exitosamente', 'success')
-        return redirect(url_for('proposal_detail', id=proposal.id))
+        return redirect(url_for('proposal_detail', proposal_id=str(res.inserted_id)))
     
     return render_template('create_proposal.html', form=form)
 
-@app.route('/vote/<int:proposal_id>/<vote_type>')
+@app.route('/vote/<proposal_id>/<vote_type>')
 @login_required
 def vote(proposal_id, vote_type):
     if vote_type not in ['yes', 'no', 'abstain']:
         flash('Tipo de voto inválido', 'error')
-        return redirect(url_for('proposal_detail', id=proposal_id))
-    
-    proposal = Proposal.query.get_or_404(proposal_id)
-    
-    # Verificar si la propuesta está activa
-    if proposal.status != 'active':
-        flash('Esta propuesta ya no está disponible para votar', 'error')
-        return redirect(url_for('proposal_detail', id=proposal_id))
-    
-    # Verificar si ya votó
-    existing_vote = Vote.query.filter_by(user_id=current_user.id, proposal_id=proposal_id).first()
-    
-    if existing_vote:
-        # Actualizar voto existente
-        existing_vote.vote_type = vote_type
-        existing_vote.created_at = datetime.utcnow()
-    else:
-        # Crear nuevo voto
-        vote = Vote(
-            user_id=current_user.id,
-            proposal_id=proposal_id,
-            vote_type=vote_type
-        )
-        db.session.add(vote)
-    
-    db.session.commit()
-    flash('Voto registrado exitosamente', 'success')
-    return redirect(url_for('proposal_detail', id=proposal_id))
+        return redirect(url_for('proposal_detail', proposal_id=proposal_id))
 
-@app.route('/comment/<int:proposal_id>', methods=['POST'])
+    try:
+        pid = ObjectId(proposal_id)
+    except:
+        flash('Propuesta no válida', 'error')
+        return redirect(url_for('proposals'))
+
+    proposal = proposals_col.find_one({'_id': pid})
+    if not proposal or proposal.get('status') != 'active':
+        flash('Esta propuesta ya no está disponible para votar', 'error')
+        return redirect(url_for('proposal_detail', proposal_id=proposal_id))
+
+    user_oid = ObjectId(current_user.id)
+    existing_vote = votes_col.find_one({'user_id': user_oid, 'proposal_id': pid})
+
+    if existing_vote:
+        votes_col.update_one({'_id': existing_vote['_id']}, {'$set': {'vote_type': vote_type, 'created_at': datetime.utcnow()}})
+    else:
+        votes_col.insert_one({'user_id': user_oid, 'proposal_id': pid, 'vote_type': vote_type, 'created_at': datetime.utcnow()})
+
+    flash('Voto registrado exitosamente', 'success')
+    return redirect(url_for('proposal_detail', proposal_id=proposal_id))
+
+@app.route('/comment/<proposal_id>', methods=['POST'])
 @login_required
 def add_comment(proposal_id):
     form = CommentForm()
-    proposal = Proposal.query.get_or_404(proposal_id)
-    
+    try:
+        pid = ObjectId(proposal_id)
+    except:
+        return redirect(url_for('proposals'))
+
+    proposal = proposals_col.find_one({'_id': pid})
+    if not proposal:
+        return redirect(url_for('proposals'))
+
     if form.validate_on_submit():
-        comment = Comment(
-            content=form.content.data,
-            user_id=current_user.id,
-            proposal_id=proposal_id
-        )
-        
-        db.session.add(comment)
-        db.session.commit()
-        
+        comment_doc = {
+            'content': form.content.data,
+            'user_id': ObjectId(current_user.id),
+            'proposal_id': pid,
+            'created_at': datetime.utcnow(),
+            'updated_at': datetime.utcnow()
+        }
+        comments_col.insert_one(comment_doc)
         flash('Comentario agregado exitosamente', 'success')
-    
-    return redirect(url_for('proposal_detail', id=proposal_id))
+
+    return redirect(url_for('proposal_detail', proposal_id=proposal_id))
 
 # Admin Routes
 @app.route('/admin')
@@ -334,29 +358,32 @@ def admin_dashboard():
         return redirect(url_for('dashboard'))
     
     # Estadísticas generales
-    total_users = User.query.count()
-    total_proposals = Proposal.query.count()
-    total_votes = Vote.query.count()
-    total_comments = Comment.query.count()
-    
+    total_users = users_col.count_documents({})
+    total_proposals = proposals_col.count_documents({})
+    total_votes = votes_col.count_documents({})
+    total_comments = comments_col.count_documents({})
+
     # Propuestas por estado
-    active_proposals = Proposal.query.filter_by(status='active').count()
-    closed_proposals = Proposal.query.filter_by(status='closed').count()
-    approved_proposals = Proposal.query.filter_by(status='approved').count()
-    rejected_proposals = Proposal.query.filter_by(status='rejected').count()
-    
+    active_proposals = proposals_col.count_documents({'status': 'active'})
+    closed_proposals = proposals_col.count_documents({'status': 'closed'})
+    approved_proposals = proposals_col.count_documents({'status': 'approved'})
+    rejected_proposals = proposals_col.count_documents({'status': 'rejected'})
+
     # Propuestas recientes
-    recent_proposals = Proposal.query.order_by(Proposal.created_at.desc()).limit(10).all()
-    
+    recent_proposals = list(proposals_col.find().sort('created_at', DESCENDING).limit(10))
+
     # Usuarios recientes
-    recent_users = User.query.order_by(User.created_at.desc()).limit(10).all()
-    
-    # Propuestas más votadas
-    most_voted = db.session.query(Proposal, db.func.count(Vote.id).label('vote_count'))\
-        .join(Vote, Proposal.id == Vote.proposal_id)\
-        .group_by(Proposal.id)\
-        .order_by(db.desc('vote_count'))\
-        .limit(5).all()
+    recent_users = list(users_col.find().sort('created_at', DESCENDING).limit(10))
+
+    # Propuestas más votadas (agregación)
+    pipeline = [
+        {'$group': {'_id': '$proposal_id', 'vote_count': {'$sum': 1}}},
+        {'$sort': {'vote_count': -1}},
+        {'$limit': 5},
+        {'$lookup': {'from': 'proposals', 'localField': '_id', 'foreignField': '_id', 'as': 'proposal'}},
+        {'$unwind': '$proposal'}
+    ]
+    most_voted = list(votes_col.aggregate(pipeline))
     
     return render_template('admin/dashboard.html',
                          total_users=total_users,
@@ -380,14 +407,14 @@ def admin_proposals():
     
     page = request.args.get('page', 1, type=int)
     status_filter = request.args.get('status', '')
-    
-    query = Proposal.query
+    query = {}
     if status_filter:
-        query = query.filter_by(status=status_filter)
-    
-    proposals = query.order_by(Proposal.created_at.desc()).paginate(
-        page=page, per_page=20, error_out=False)
-    
+        query['status'] = status_filter
+
+    per_page = 20
+    skip = (page - 1) * per_page
+    proposals = list(proposals_col.find(query).sort('created_at', DESCENDING).skip(skip).limit(per_page))
+
     return render_template('admin/proposals.html', proposals=proposals, status_filter=status_filter)
 
 @app.route('/admin/users')
@@ -398,75 +425,85 @@ def admin_users():
         return redirect(url_for('dashboard'))
     
     page = request.args.get('page', 1, type=int)
-    users = User.query.order_by(User.created_at.desc()).paginate(
-        page=page, per_page=20, error_out=False)
-    
+    per_page = 20
+    skip = (page - 1) * per_page
+    users = list(users_col.find().sort('created_at', DESCENDING).skip(skip).limit(per_page))
+
     return render_template('admin/users.html', users=users)
 
-@app.route('/admin/proposal/<int:id>/status', methods=['POST'])
+@app.route('/admin/proposal/<proposal_id>/status', methods=['POST'])
 @login_required
-def admin_change_proposal_status(id):
+def admin_change_proposal_status(proposal_id):
     if not current_user.is_admin:
         flash('Acceso denegado. Se requieren permisos de administrador.', 'error')
         return redirect(url_for('dashboard'))
-    
-    proposal = Proposal.query.get_or_404(id)
+
+    try:
+        pid = ObjectId(proposal_id)
+    except:
+        flash('ID inválido', 'error')
+        return redirect(url_for('admin_proposals'))
+
     new_status = request.form.get('status')
-    
+
     if new_status in ['active', 'closed', 'approved', 'rejected']:
-        proposal.status = new_status
-        db.session.commit()
+        proposals_col.update_one({'_id': pid}, {'$set': {'status': new_status}})
         flash(f'Estado de la propuesta cambiado a {new_status}', 'success')
     else:
         flash('Estado inválido', 'error')
-    
+
     return redirect(url_for('admin_proposals'))
 
-@app.route('/admin/user/<int:id>/toggle_admin', methods=['POST'])
+@app.route('/admin/user/<user_id>/toggle_admin', methods=['POST'])
 @login_required
-def admin_toggle_user_admin(id):
+def admin_toggle_user_admin(user_id):
     if not current_user.is_admin:
         flash('Acceso denegado. Se requieren permisos de administrador.', 'error')
         return redirect(url_for('dashboard'))
-    
-    user = User.query.get_or_404(id)
-    
-    # No permitir que un admin se quite sus propios permisos
-    if user.id == current_user.id:
+
+    if user_id == current_user.id:
         flash('No puedes modificar tus propios permisos de administrador', 'error')
         return redirect(url_for('admin_users'))
-    
-    user.is_admin = not user.is_admin
-    db.session.commit()
-    
-    status = 'administrador' if user.is_admin else 'usuario regular'
-    flash(f'{user.full_name} ahora es {status}', 'success')
-    
+
+    try:
+        uid = ObjectId(user_id)
+    except:
+        flash('ID inválido', 'error')
+        return redirect(url_for('admin_users'))
+
+    doc = users_col.find_one({'_id': uid})
+    if not doc:
+        flash('Usuario no encontrado', 'error')
+        return redirect(url_for('admin_users'))
+
+    new_status = not doc.get('is_admin', False)
+    users_col.update_one({'_id': uid}, {'$set': {'is_admin': new_status}})
+
+    status = 'administrador' if new_status else 'usuario regular'
+    flash(f"{doc.get('full_name', doc.get('username'))} ahora es {status}", 'success')
     return redirect(url_for('admin_users'))
 
 # Función para inicializar datos de ejemplo
 def init_db():
-    with app.app_context():
-        db.create_all()
-        
-        # Crear categorías si no existen
-        if Category.query.count() == 0:
-            categories = [
-                Category(name='Desarrollo Urbano', description='Propuestas relacionadas con infraestructura y planificación urbana'),
-                Category(name='Cultura', description='Actividades culturales, eventos y espacios artísticos'),
-                Category(name='Seguridad', description='Medidas de seguridad ciudadana y prevención'),
-                Category(name='Medio Ambiente', description='Iniciativas ambientales y sostenibilidad'),
-                Category(name='Educación', description='Propuestas educativas y formativas'),
-                Category(name='Salud', description='Servicios de salud y bienestar comunitario'),
-                Category(name='Deportes', description='Actividades deportivas y recreativas'),
-                Category(name='Transporte', description='Movilidad y transporte público')
-            ]
-            
-            for category in categories:
-                db.session.add(category)
-            
-            db.session.commit()
-            print("Categorías creadas exitosamente")
+    # Crear índices y categorías iniciales en MongoDB
+    users_col.create_index('username', unique=True)
+    users_col.create_index('email', unique=True)
+    categories_col.create_index('name', unique=True)
+    votes_col.create_index([('user_id', 1), ('proposal_id', 1)], unique=True)
+
+    if categories_col.count_documents({}) == 0:
+        categories = [
+            {'name': 'Desarrollo Urbano', 'description': 'Propuestas relacionadas con infraestructura y planificación urbana'},
+            {'name': 'Cultura', 'description': 'Actividades culturales, eventos y espacios artísticos'},
+            {'name': 'Seguridad', 'description': 'Medidas de seguridad ciudadana y prevención'},
+            {'name': 'Medio Ambiente', 'description': 'Iniciativas ambientales y sostenibilidad'},
+            {'name': 'Educación', 'description': 'Propuestas educativas y formativas'},
+            {'name': 'Salud', 'description': 'Servicios de salud y bienestar comunitario'},
+            {'name': 'Deportes', 'description': 'Actividades deportivas y recreativas'},
+            {'name': 'Transporte', 'description': 'Movilidad y transporte público'}
+        ]
+        categories_col.insert_many(categories)
+        print("Categorías creadas exitosamente")
 
 if __name__ == '__main__':
     init_db()
