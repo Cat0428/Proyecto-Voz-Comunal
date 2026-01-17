@@ -127,7 +127,7 @@
                                 <div class="d-flex justify-content-between align-items-start">
                                     <div class="flex-grow-1">
                                         <h6 class="mb-1">
-                                            <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                                            <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="text-decoration-none">
                                                 {{ proposal.title }}
                                             </a>
                                         </h6>
@@ -228,7 +228,7 @@
                             <div class="card border-0 bg-light">
                                 <div class="card-body">
                                     <h6 class="card-title">
-                                        <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                                        <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="text-decoration-none">
                                             {{ proposal.title }}
                                         </a>
                                     </h6>

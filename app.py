@@ -131,8 +131,32 @@ def load_user(user_id):
 # Rutas principales
 @app.route('/')
 def index():
-    cursor = proposals_col.find({'status': 'active'}).sort('created_at', DESCENDING).limit(6)
-    proposals = list(cursor)
+    # Usar aggregation para hacer join con category y author
+    proposals = list(proposals_col.aggregate([
+        {'$match': {'status': 'active'}},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$limit': 6},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
     categories = list(categories_col.find())
     return render_template('index.html', proposals=proposals, categories=categories)
 
@@ -197,9 +221,58 @@ def logout():
 @login_required
 def dashboard():
     user_oid = ObjectId(current_user.id)
-    user_proposals = list(proposals_col.find({'author_id': user_oid}).sort('created_at', DESCENDING))
+    # Propuestas del usuario con lookup
+    user_proposals = list(proposals_col.aggregate([
+        {'$match': {'author_id': user_oid}},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
     user_votes = list(votes_col.find({'user_id': user_oid}))
-    recent_proposals = list(proposals_col.find({'status': 'active'}).sort('created_at', DESCENDING).limit(5))
+    # Propuestas recientes con lookup
+    recent_proposals = list(proposals_col.aggregate([
+        {'$match': {'status': 'active'}},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$limit': 5},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
 
     return render_template('dashboard.html', 
                          user_proposals=user_proposals, 
@@ -220,8 +293,34 @@ def proposals():
 
     per_page = 10
     skip = (page - 1) * per_page
-    cursor = proposals_col.find(query).sort('created_at', DESCENDING).skip(skip).limit(per_page)
-    proposals_list = list(cursor)
+    
+    # Usar aggregation para hacer joins
+    proposals_list = list(proposals_col.aggregate([
+        {'$match': query},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$skip': skip},
+        {'$limit': per_page},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
 
     categories = list(categories_col.find())
     return render_template('proposals.html', proposals=proposals_list, categories=categories)
@@ -233,9 +332,35 @@ def proposal_detail(proposal_id):
     except:
         return redirect(url_for('proposals'))
 
-    proposal = proposals_col.find_one({'_id': pid})
-    if not proposal:
+    # Usar aggregation para hacer join con category y author
+    proposal_list = list(proposals_col.aggregate([
+        {'$match': {'_id': pid}},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
+    
+    if not proposal_list:
         return redirect(url_for('proposals'))
+    
+    proposal = proposal_list[0]
 
     comments = list(comments_col.find({'proposal_id': pid}).sort('created_at', DESCENDING))
 
@@ -369,8 +494,31 @@ def admin_dashboard():
     approved_proposals = proposals_col.count_documents({'status': 'approved'})
     rejected_proposals = proposals_col.count_documents({'status': 'rejected'})
 
-    # Propuestas recientes
-    recent_proposals = list(proposals_col.find().sort('created_at', DESCENDING).limit(10))
+    # Propuestas recientes con lookup
+    recent_proposals = list(proposals_col.aggregate([
+        {'$sort': {'created_at': DESCENDING}},
+        {'$limit': 10},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
 
     # Usuarios recientes
     recent_users = list(users_col.find().sort('created_at', DESCENDING).limit(10))
@@ -381,7 +529,27 @@ def admin_dashboard():
         {'$sort': {'vote_count': -1}},
         {'$limit': 5},
         {'$lookup': {'from': 'proposals', 'localField': '_id', 'foreignField': '_id', 'as': 'proposal'}},
-        {'$unwind': '$proposal'}
+        {'$unwind': '$proposal'},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'proposal.category_id',
+            'foreignField': '_id',
+            'as': 'proposal.category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'proposal.author_id',
+            'foreignField': '_id',
+            'as': 'proposal.author'
+        }},
+        {'$unwind': {
+            'path': '$proposal.category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$proposal.author',
+            'preserveNullAndEmptyArrays': True
+        }}
     ]
     most_voted = list(votes_col.aggregate(pipeline))
     
@@ -413,7 +581,32 @@ def admin_proposals():
 
     per_page = 20
     skip = (page - 1) * per_page
-    proposals = list(proposals_col.find(query).sort('created_at', DESCENDING).skip(skip).limit(per_page))
+    proposals = list(proposals_col.aggregate([
+        {'$match': query},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$skip': skip},
+        {'$limit': per_page},
+        {'$lookup': {
+            'from': 'categories',
+            'localField': 'category_id',
+            'foreignField': '_id',
+            'as': 'category'
+        }},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'author_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$category',
+            'preserveNullAndEmptyArrays': True
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
 
     return render_template('admin/proposals.html', proposals=proposals, status_filter=status_filter)
 
@@ -506,5 +699,7 @@ def init_db():
         print("Categorías creadas exitosamente")
 
 if __name__ == '__main__':
-    init_db()
-    app.run(debug=True)
+    if os.environ.get("FLASK_ENV") == "development":
+        init_db()
+    app.run(host="0.0.0.0", port=5000, debug=True)
+

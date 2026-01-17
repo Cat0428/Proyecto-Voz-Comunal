@@ -78,7 +78,7 @@
                                     <tr>
                                         <td>{{ proposal.id }}</td>
                                         <td>
-                                            <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                                            <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="text-decoration-none">
                                                 {{ proposal.title[:50] }}{% if proposal.title|length > 50 %}...{% endif %}
                                             </a>
                                         </td>
@@ -103,7 +103,7 @@
                                                 </button>
                                                 <ul class="dropdown-menu">
                                                     <li>
-                                                        <a class="dropdown-item" href="{{ url_for('proposal_detail', id=proposal.id) }}">
+                                                        <a class="dropdown-item" href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}">
                                                             <i class="bi bi-eye me-2"></i>Ver Detalles
                                                         </a>
                                                     </li>

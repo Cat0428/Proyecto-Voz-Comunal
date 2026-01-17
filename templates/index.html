@@ -152,7 +152,7 @@
                         </div>
                         
                         <h5 class="card-title">
-                            <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="text-decoration-none">
+                            <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="text-decoration-none">
                                 {{ proposal.title }}
                             </a>
                         </h5>
@@ -165,7 +165,7 @@
                             <small class="text-muted">
                                 <i class="bi bi-person me-1"></i>{{ proposal.author.full_name }}
                             </small>
-                            <a href="{{ url_for('proposal_detail', id=proposal.id) }}" class="btn btn-sm btn-outline-primary">
+                            <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="btn btn-sm btn-outline-primary">
                                 Ver Detalles
                             </a>
                         </div>
