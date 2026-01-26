@@ -76,7 +76,7 @@
                                 <tbody>
                                     {% for proposal in proposals.items %}
                                     <tr>
-                                        <td>{{ proposal.id }}</td>
+                                        <td>{{ proposal['_id'] }}</td>
                                         <td>
                                             <a href="{{ url_for('proposal_detail', proposal_id=proposal['_id']|string) }}" class="text-decoration-none">
                                                 {{ proposal.title[:50] }}{% if proposal.title|length > 50 %}...{% endif %}
@@ -109,7 +109,7 @@
                                                     </li>
                                                     <li><hr class="dropdown-divider"></li>
                                                     <li>
-                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal['_id']|string) }}" class="d-inline">
                                                             <input type="hidden" name="status" value="active">
                                                             <button type="submit" class="dropdown-item" {% if proposal.status == 'active' %}disabled{% endif %}>
                                                                 <i class="bi bi-play-circle me-2"></i>Activar
@@ -117,7 +117,7 @@
                                                         </form>
                                                     </li>
                                                     <li>
-                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal['_id']|string) }}" class="d-inline">
                                                             <input type="hidden" name="status" value="closed">
                                                             <button type="submit" class="dropdown-item" {% if proposal.status == 'closed' %}disabled{% endif %}>
                                                                 <i class="bi bi-pause-circle me-2"></i>Cerrar
@@ -125,7 +125,7 @@
                                                         </form>
                                                     </li>
                                                     <li>
-                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal['_id']|string) }}" class="d-inline">
                                                             <input type="hidden" name="status" value="approved">
                                                             <button type="submit" class="dropdown-item" {% if proposal.status == 'approved' %}disabled{% endif %}>
                                                                 <i class="bi bi-check-circle me-2"></i>Aprobar
@@ -133,7 +133,7 @@
                                                         </form>
                                                     </li>
                                                     <li>
-                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal.id) }}" class="d-inline">
+                                                        <form method="POST" action="{{ url_for('admin_change_proposal_status', id=proposal['_id']|string) }}" class="d-inline">
                                                             <input type="hidden" name="status" value="rejected">
                                                             <button type="submit" class="dropdown-item" {% if proposal.status == 'rejected' %}disabled{% endif %}>
                                                                 <i class="bi bi-x-circle me-2"></i>Rechazar

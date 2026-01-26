@@ -32,8 +32,8 @@
                             <select name="category" id="category" class="form-select">
                                 <option value="">Todas las categorías</option>
                                 {% for category in categories %}
-                                <option value="{{ category.id }}" {% if request.args.get('category')|int == category.id %}selected{% endif %}>
-                                    {{ category.name }}
+                                <option value="{{ category['_id']|string }}" {% if current_category == category['_id']|string %}selected{% endif %}>
+                                    {{ category['name'] }}
                                 </option>
                                 {% endfor %}
                             </select>
@@ -42,10 +42,10 @@
                         <div class="col-md-4">
                             <label for="status" class="form-label">Estado</label>
                             <select name="status" id="status" class="form-select">
-                                <option value="active" {% if request.args.get('status') == 'active' %}selected{% endif %}>Activas</option>
-                                <option value="closed" {% if request.args.get('status') == 'closed' %}selected{% endif %}>Cerradas</option>
-                                <option value="approved" {% if request.args.get('status') == 'approved' %}selected{% endif %}>Aprobadas</option>
-                                <option value="rejected" {% if request.args.get('status') == 'rejected' %}selected{% endif %}>Rechazadas</option>
+                                <option value="active" {% if current_status == 'active' %}selected{% endif %}>Activas</option>
+                                <option value="closed" {% if current_status == 'closed' %}selected{% endif %}>Cerradas</option>
+                                <option value="approved" {% if current_status == 'approved' %}selected{% endif %}>Aprobadas</option>
+                                <option value="rejected" {% if current_status == 'rejected' %}selected{% endif %}>Rechazadas</option>
                             </select>
                         </div>
                         

@@ -90,7 +90,7 @@ class LoginForm(FlaskForm):
 
 class RegisterForm(FlaskForm):
     username = StringField('Usuario', validators=[DataRequired(), Length(min=4, max=20)])
-    email = StringField('Email', validators=[DataRequired(), Email()])
+    email = StringField('Email', validators=[DataRequired()])
     full_name = StringField('Nombre Completo', validators=[DataRequired(), Length(min=2, max=100)])
     address = StringField('Dirección', validators=[DataRequired(), Length(min=10, max=200)])
     phone = StringField('Teléfono', validators=[Length(max=20)])
@@ -184,19 +184,26 @@ def register():
     
     form = RegisterForm()
     if form.validate_on_submit():
+        # Validar formato de email
+        import re
+        email_pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
+        if not re.match(email_pattern, form.email.data):
+            flash('Por favor ingresa un email válido (ejemplo: usuario@ejemplo.com)', 'error')
+            return render_template('register.html', form=form)
+        
         # Verificar si el usuario ya existe
         if users_col.find_one({'username': form.username.data}):
             flash('El nombre de usuario ya está en uso', 'error')
             return render_template('register.html', form=form)
         
-        if users_col.find_one({'email': form.email.data}):
+        if users_col.find_one({'email': form.email.data.lower()}):
             flash('El email ya está registrado', 'error')
             return render_template('register.html', form=form)
         
         # Crear nuevo usuario
         user_doc = {
             'username': form.username.data,
-            'email': form.email.data,
+            'email': form.email.data.lower(),
             'full_name': form.full_name.data,
             'address': form.address.data,
             'phone': form.phone.data,
@@ -204,10 +211,18 @@ def register():
             'is_admin': False,
             'created_at': datetime.utcnow()
         }
-        users_col.insert_one(user_doc)
         
-        flash('Registro exitoso. Ahora puedes iniciar sesión.', 'success')
-        return redirect(url_for('login'))
+        try:
+            result = users_col.insert_one(user_doc)
+            print(f"✅ Usuario registrado exitosamente: {form.username.data} ({form.email.data})")
+            flash('Registro exitoso. Ahora puedes iniciar sesión.', 'success')
+            return redirect(url_for('login'))
+        except Exception as e:
+            print(f"❌ Error al registrar usuario: {e}")
+            flash(f'Error al registrar: {str(e)}', 'error')
+    else:
+        if request.method == 'POST' and form.errors:
+            print(f"❌ Errores en el formulario de registro: {form.errors}")
     
     return render_template('register.html', form=form)
 
@@ -282,9 +297,14 @@ def dashboard():
 @app.route('/proposals')
 def proposals():
     page = request.args.get('page', 1, type=int)
-    category_id = request.args.get('category')
+    category_id = request.args.get('category', '')
     status = request.args.get('status', 'active')
-    query = {'status': status} if status else {}
+    
+    # Construir query dinámicamente
+    query = {}
+    if status:
+        query['status'] = status
+    
     if category_id:
         try:
             query['category_id'] = ObjectId(category_id)
@@ -293,6 +313,13 @@ def proposals():
 
     per_page = 10
     skip = (page - 1) * per_page
+    
+    # Obtener número total de documentos para paginación
+    total_docs = proposals_col.count_documents(query)
+    total_pages = (total_docs + per_page - 1) // per_page
+    
+    print(f"📊 Propuestas - Filtros: status={status}, category={category_id}, page={page}")
+    print(f"   Total de propuestas que coinciden: {total_docs}")
     
     # Usar aggregation para hacer joins
     proposals_list = list(proposals_col.aggregate([
@@ -312,6 +339,18 @@ def proposals():
             'foreignField': '_id',
             'as': 'author'
         }},
+        {'$lookup': {
+            'from': 'votes',
+            'localField': '_id',
+            'foreignField': 'proposal_id',
+            'as': 'votes'
+        }},
+        {'$lookup': {
+            'from': 'comments',
+            'localField': '_id',
+            'foreignField': 'proposal_id',
+            'as': 'comments'
+        }},
         {'$unwind': {
             'path': '$category',
             'preserveNullAndEmptyArrays': True
@@ -323,7 +362,49 @@ def proposals():
     ]))
 
     categories = list(categories_col.find())
-    return render_template('proposals.html', proposals=proposals_list, categories=categories)
+    
+    # Crear objeto de paginación compatible con template
+    class PaginationObj:
+        def __init__(self, items, page, total_pages, total):
+            self.items = items
+            self.page = page
+            self.pages = total_pages
+            self.total = total
+            self.has_prev = page > 1
+            self.prev_num = page - 1
+            self.has_next = page < total_pages
+            self.next_num = page + 1
+        
+        def iter_pages(self):
+            if self.pages <= 7:
+                for x in range(1, self.pages + 1):
+                    yield x
+            else:
+                if self.page <= 3:
+                    for x in range(1, 5):
+                        yield x
+                    yield None
+                    yield self.pages
+                elif self.page > self.pages - 3:
+                    yield 1
+                    yield None
+                    for x in range(self.pages - 3, self.pages + 1):
+                        yield x
+                else:
+                    yield 1
+                    yield None
+                    for x in range(self.page - 1, self.page + 2):
+                        yield x
+                    yield None
+                    yield self.pages
+    
+    pagination = PaginationObj(proposals_list, page, total_pages, total_docs)
+    
+    return render_template('proposals.html', 
+                         proposals=pagination, 
+                         categories=categories,
+                         current_category=category_id,
+                         current_status=status)
 
 @app.route('/proposal/<proposal_id>')
 def proposal_detail(proposal_id):
@@ -362,7 +443,38 @@ def proposal_detail(proposal_id):
     
     proposal = proposal_list[0]
 
-    comments = list(comments_col.find({'proposal_id': pid}).sort('created_at', DESCENDING))
+    # Obtener comentarios con información del autor
+    comments = list(comments_col.aggregate([
+        {'$match': {'proposal_id': pid}},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'user_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
+    
+    print(f"📝 Comentarios obtenidos: {len(list(comments))}")
+    # Volver a ejecutar la agregación porque la consumimos arriba
+    comments = list(comments_col.aggregate([
+        {'$match': {'proposal_id': pid}},
+        {'$sort': {'created_at': DESCENDING}},
+        {'$lookup': {
+            'from': 'users',
+            'localField': 'user_id',
+            'foreignField': '_id',
+            'as': 'author'
+        }},
+        {'$unwind': {
+            'path': '$author',
+            'preserveNullAndEmptyArrays': True
+        }}
+    ]))
 
     # Obtener estadísticas de votos
     total_votes = votes_col.count_documents({'proposal_id': pid})
@@ -396,26 +508,73 @@ def proposal_detail(proposal_id):
 @login_required
 def create_proposal():
     form = ProposalForm()
-    form.category_id.choices = [(str(c.get('_id')), c.get('name')) for c in categories_col.find()]
+    
+    # Cargar opciones de categorías SIEMPRE (GET y POST)
+    categories_list = list(categories_col.find())
+    form.category_id.choices = [(str(c.get('_id')), c.get('name')) for c in categories_list]
+    
+    # Inicializar categorías si no existen
+    if len(form.category_id.choices) == 0:
+        print("⚠️  No hay categorías, inicializando...")
+        init_db()
+        categories_list = list(categories_col.find())
+        form.category_id.choices = [(str(c.get('_id')), c.get('name')) for c in categories_list]
+    
+    print(f"\n📋 Opciones de categoría disponibles: {len(form.category_id.choices)}")
+    for value, label in form.category_id.choices:
+        print(f"   - {label} (ID: {value})")
+    
+    if request.method == 'POST':
+        print(f"\n📝 POST RECIBIDO - Datos del formulario:")
+        print(f"   - Title: {request.form.get('title', 'VACÍO')[:50]}...")
+        print(f"   - Description: {request.form.get('description', 'VACÍO')[:50]}...")
+        print(f"   - Category ID: {request.form.get('category_id', 'VACÍO')}")
+        print(f"   - CSRF Token: {'PRESENTE' if request.form.get('csrf_token') else 'AUSENTE'}")
     
     if form.validate_on_submit():
+        print("✅ FORMULARIO VALIDADO CORRECTAMENTE")
+        
+        category_data = form.category_id.data
+        print(f"   - Datos de categoría recibidos: {category_data} (tipo: {type(category_data).__name__})")
+        
         try:
-            category_oid = ObjectId(form.category_id.data)
-        except:
+            category_oid = ObjectId(category_data)
+            print(f"   - Convertido a ObjectId: {category_oid}")
+        except Exception as e:
             category_oid = None
+            print(f"   - ERROR al convertir: {e}")
+            flash('Error: Categoría inválida', 'error')
+            return render_template('create_proposal.html', form=form)
 
         proposal_doc = {
-            'title': form.title.data,
-            'description': form.description.data,
+            'title': form.title.data.strip(),
+            'description': form.description.data.strip(),
             'category_id': category_oid,
             'author_id': ObjectId(current_user.id),
             'status': 'active',
             'created_at': datetime.utcnow(),
             'updated_at': datetime.utcnow()
         }
-        res = proposals_col.insert_one(proposal_doc)
-        flash('Propuesta creada exitosamente', 'success')
-        return redirect(url_for('proposal_detail', proposal_id=str(res.inserted_id)))
+        
+        try:
+            res = proposals_col.insert_one(proposal_doc)
+            print(f"   ✅ Propuesta guardada con ID: {res.inserted_id}")
+            flash('¡Propuesta creada exitosamente! Gracias por tu contribución.', 'success')
+            return redirect(url_for('proposal_detail', proposal_id=str(res.inserted_id)))
+        except Exception as e:
+            error_msg = f'Error al crear la propuesta: {str(e)}'
+            flash(error_msg, 'error')
+            print(f"   ❌ {error_msg}")
+    else:
+        # Log de errores de validación
+        if request.method == 'POST':
+            print("❌ ERRORES DE VALIDACIÓN DEL FORMULARIO:")
+            if form.errors:
+                for field, errors in form.errors.items():
+                    for error in errors:
+                        print(f"   - {field}: {error}")
+            else:
+                print("   No hay errores específicos (problema general)")
     
     return render_template('create_proposal.html', form=form)
 

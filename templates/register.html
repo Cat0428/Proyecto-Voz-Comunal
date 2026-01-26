@@ -32,7 +32,7 @@
                             
                             <div class="col-md-6 mb-3">
                                 {{ form.email.label(class="form-label") }}
-                                {{ form.email(class="form-control" + (" is-invalid" if form.email.errors else "")) }}
+                                {{ form.email(class="form-control" + (" is-invalid" if form.email.errors else ""), placeholder="ejemplo@correo.com") }}
                                 {% if form.email.errors %}
                                     <div class="invalid-feedback">
                                         {% for error in form.email.errors %}
@@ -40,6 +40,7 @@
                                         {% endfor %}
                                     </div>
                                 {% endif %}
+                                <div class="form-text">Ingresa un email válido (ejemplo: usuario@ejemplo.com)</div>
                             </div>
                         </div>
                         

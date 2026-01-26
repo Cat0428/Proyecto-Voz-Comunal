@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ proposal.title }} - Voz Comunal{% endblock %}
+{% block title %}{{ proposal['title'] }} - Voz Comunal{% endblock %}
 
 {% block content %}
 <div class="container py-4">
@@ -9,7 +9,7 @@
         <ol class="breadcrumb">
             <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Inicio</a></li>
             <li class="breadcrumb-item"><a href="{{ url_for('proposals') }}">Propuestas</a></li>
-            <li class="breadcrumb-item active">{{ proposal.title }}</li>
+            <li class="breadcrumb-item active">{{ proposal['title'] }}</li>
         </ol>
     </nav>
     
@@ -21,37 +21,37 @@
                 <div class="card-body">
                     <div class="d-flex justify-content-between align-items-start mb-3">
                         <span class="badge bg-primary bg-opacity-10 text-primary fs-6">
-                            {{ proposal.category.name }}
+                            {{ proposal['category']['name'] if proposal.get('category') else 'Sin categoría' }}
                         </span>
-                        <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' }} fs-6">
-                            {{ proposal.status.title() }}
+                        <span class="badge bg-{{ 'success' if proposal['status'] == 'active' else 'secondary' }} fs-6">
+                            {{ proposal['status'].title() }}
                         </span>
                     </div>
                     
-                    <h1 class="h2 fw-bold mb-3">{{ proposal.title }}</h1>
+                    <h1 class="h2 fw-bold mb-3">{{ proposal['title'] }}</h1>
                     
                     <div class="d-flex gap-4 text-muted small mb-4">
                         <span>
-                            <i class="bi bi-person me-1"></i>{{ proposal.author.full_name }}
+                            <i class="bi bi-person me-1"></i>{{ proposal['author']['full_name'] if proposal.get('author') else 'Usuario' }}
                         </span>
                         <span>
-                            <i class="bi bi-calendar me-1"></i>{{ proposal.created_at.strftime('%d/%m/%Y a las %H:%M') }}
+                            <i class="bi bi-calendar me-1"></i>{{ proposal['created_at'].strftime('%d/%m/%Y a las %H:%M') }}
                         </span>
-                        {% if proposal.updated_at != proposal.created_at %}
+                        {% if proposal['updated_at'] != proposal['created_at'] %}
                         <span>
-                            <i class="bi bi-pencil me-1"></i>Actualizado {{ proposal.updated_at.strftime('%d/%m/%Y') }}
+                            <i class="bi bi-pencil me-1"></i>Actualizado {{ proposal['updated_at'].strftime('%d/%m/%Y') }}
                         </span>
                         {% endif %}
                     </div>
                     
                     <div class="proposal-content">
-                        {{ proposal.description|replace('\n', '<br>')|safe }}
+                        {{ proposal['description']|replace('\n', '<br>')|safe }}
                     </div>
                 </div>
             </div>
             
             <!-- Voting Section -->
-            {% if proposal.status == 'active' and current_user.is_authenticated %}
+            {% if proposal['status'] == 'active' and current_user.is_authenticated %}
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-header bg-white border-0">
                     <h5 class="fw-bold mb-0">
@@ -70,22 +70,22 @@
                     {% endif %}
                     
                     <div class="d-flex gap-3">
-                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='yes') }}" 
+                        <a href="{{ url_for('vote', proposal_id=proposal['_id']|string, vote_type='yes') }}" 
                            class="btn btn-success flex-fill {% if user_vote and user_vote.vote_type == 'yes' %}active{% endif %}">
                             <i class="bi bi-check-circle me-2"></i>A Favor
                         </a>
-                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='no') }}" 
+                        <a href="{{ url_for('vote', proposal_id=proposal['_id']|string, vote_type='no') }}" 
                            class="btn btn-danger flex-fill {% if user_vote and user_vote.vote_type == 'no' %}active{% endif %}">
                             <i class="bi bi-x-circle me-2"></i>En Contra
                         </a>
-                        <a href="{{ url_for('vote', proposal_id=proposal.id, vote_type='abstain') }}" 
+                        <a href="{{ url_for('vote', proposal_id=proposal['_id']|string, vote_type='abstain') }}" 
                            class="btn btn-secondary flex-fill {% if user_vote and user_vote.vote_type == 'abstain' %}active{% endif %}">
                             <i class="bi bi-dash-circle me-2"></i>Abstención
                         </a>
                     </div>
                 </div>
             </div>
-            {% elif proposal.status != 'active' %}
+            {% elif proposal['status'] != 'active' %}
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-body text-center">
                     <i class="bi bi-lock text-muted" style="font-size: 3rem;"></i>
@@ -116,7 +116,7 @@
                 <div class="card-body">
                     <!-- Add Comment Form -->
                     {% if current_user.is_authenticated %}
-                    <form method="POST" action="{{ url_for('add_comment', proposal_id=proposal.id) }}" class="mb-4">
+                    <form method="POST" action="{{ url_for('add_comment', proposal_id=proposal['_id']|string) }}" class="mb-4">
                         {{ comment_form.hidden_tag() }}
                         <div class="mb-3">
                             {{ comment_form.content(class="form-control", rows="3", placeholder="Comparte tu opinión sobre esta propuesta...") }}
@@ -146,10 +146,24 @@
                                 </div>
                                 <div class="flex-grow-1 ms-3">
                                     <div class="d-flex justify-content-between align-items-start mb-1">
-                                        <h6 class="mb-0">{{ comment.author.full_name }}</h6>
-                                        <small class="text-muted">{{ comment.created_at.strftime('%d/%m/%Y %H:%M') }}</small>
+                                        <h6 class="mb-0">
+                                            {% if comment.get('author') and comment['author'].get('full_name') %}
+                                                {{ comment['author']['full_name'] }}
+                                            {% elif comment.get('author') and comment['author'].get('first_name') %}
+                                                {{ comment['author']['first_name'] }} {{ comment['author'].get('last_name', '') }}
+                                            {% else %}
+                                                Usuario
+                                            {% endif %}
+                                        </h6>
+                                        <small class="text-muted">
+                                            {% if comment.get('created_at') %}
+                                                {{ comment['created_at'].strftime('%d/%m/%Y %H:%M') }}
+                                            {% else %}
+                                                Justo ahora
+                                            {% endif %}
+                                        </small>
                                     </div>
-                                    <p class="mb-0">{{ comment.content|replace('\n', '<br>')|safe }}</p>
+                                    <p class="mb-0">{{ comment.get('content', '')|replace('\n', '<br>')|safe }}</p>
                                 </div>
                             </div>
                         </div>
@@ -239,21 +253,21 @@
                     <div class="row g-3">
                         <div class="col-12">
                             <small class="text-muted d-block">Categoría</small>
-                            <span class="fw-bold">{{ proposal["category"] }}</span>
+                            <span class="fw-bold">{{ proposal['category']['name'] if proposal.get('category') else 'Sin categoría' }}</span>
                         </div>
                         <div class="col-12">
                             <small class="text-muted d-block">Estado</small>
-                            <span class="badge bg-{{ 'success' if proposal.status == 'active' else 'secondary' }}">
-                                {{ proposal.status.title() }}
+                            <span class="badge bg-{{ 'success' if proposal['status'] == 'active' else 'secondary' }}">
+                                {{ proposal['status'].title() }}
                             </span>
                         </div>
                         <div class="col-12">
                             <small class="text-muted d-block">Autor</small>
-                            <span class="fw-bold">{{ proposal.author.full_name }}</span>
+                            <span class="fw-bold">{{ proposal['author']['full_name'] if proposal.get('author') else 'Usuario' }}</span>
                         </div>
                         <div class="col-12">
                             <small class="text-muted d-block">Fecha de creación</small>
-                            <span class="fw-bold">{{ proposal.created_at.strftime('%d/%m/%Y') }}</span>
+                            <span class="fw-bold">{{ proposal['created_at'].strftime('%d/%m/%Y') }}</span>
                         </div>
                         {% if proposal.vote_deadline %}
                         <div class="col-12">
@@ -277,7 +291,7 @@
                         <a href="{{ url_for('proposals') }}" class="btn btn-outline-primary btn-sm">
                             <i class="bi bi-arrow-left me-2"></i>Volver a Propuestas
                         </a>
-                        {% if current_user.is_authenticated and current_user.id == proposal.author_id %}
+                        {% if current_user.is_authenticated and current_user.id == proposal['author_id'] %}
                         <button class="btn btn-outline-secondary btn-sm" disabled>
                             <i class="bi bi-pencil me-2"></i>Editar Propuesta
                         </button>
@@ -296,7 +310,7 @@
 function shareProposal() {
     if (navigator.share) {
         navigator.share({
-            title: '{{ proposal.title }}',
+            title: '{{ proposal['title'] }}',
             text: 'Mira esta propuesta en Voz Comunal',
             url: window.location.href
         });
